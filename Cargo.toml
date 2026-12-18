@@ -1,0 +1,12 @@
+[package]
+name = "hate2d"
+version = "0.1.0"
+edition = "2021"
+description = "Framework 2D em Rust inspirado no LÖVE, com IDE embutida"
+license = "Zlib"
+
+# Sem dependências externas: só a biblioteca padrão do Rust e o Lua em lua/
+
+[profile.release]
+lto = true
+strip = true

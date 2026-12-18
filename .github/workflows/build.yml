@@ -1,0 +1,79 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release
+      - run: cargo build --release
+      - run: tar -czf HATE2D-linux.tar.gz -C target/release hate2d -C ../.. examples README.md COMPATIBILIDADE.md LICENSE fonts/LICENSE-DejaVu.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: HATE2D-linux.tar.gz }
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: cargo build --release --target x86_64-pc-windows-gnu
+        env:
+          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+          AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-ar
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+      - run: |
+          cp target/x86_64-pc-windows-gnu/release/hate2d.exe .
+          zip -r HATE2D-windows.zip hate2d.exe examples README.md COMPATIBILIDADE.md LICENSE fonts/LICENSE-DejaVu.txt COMPATIBILIDADE.md LICENSE fonts/LICENSE-DejaVu.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: HATE2D-windows.zip }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - name: Compilar o motor Rust para Android
+        run: |
+          BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          build() { # alvo_rust prefixo_clang abi
+            local var=${1//-/_}
+            export "CC_$var=$BIN/${2}24-clang" "AR_$var=$BIN/llvm-ar"
+            export "CARGO_TARGET_${var^^}_LINKER=$BIN/${2}24-clang"
+            RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo build --release --target "$1"
+            mkdir -p "android/app/src/main/jniLibs/$3"
+            cp "target/$1/release/hate2d" "android/app/src/main/jniLibs/$3/libhate2d.so"
+          }
+          build aarch64-linux-android aarch64-linux-android arm64-v8a
+          build armv7-linux-androideabi armv7a-linux-androideabi armeabi-v7a
+          build x86_64-linux-android x86_64-linux-android x86_64
+      - run: gradle -p android assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk HATE2D-android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: HATE2D-android.apk }
+
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [linux, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: gh release create "v0.1.${{ github.run_number }}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HATE2D 0.1.${{ github.run_number }}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

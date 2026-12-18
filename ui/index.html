@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HATE2D IDE</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#15111c;color:#eee;font:14px system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+body.play header,body.play #editor,body.play #console{display:none}
+body.play #stage{display:flex!important}
+#preview{flex:1;overflow:auto;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;background:#100d16}
+#preview img{max-width:90%;max-height:80%;image-rendering:pixelated;background:#444}
+header{display:flex;gap:6px;padding:8px;background:#221a2e;flex-wrap:wrap;align-items:center}
+header b{color:#ff3b5c;margin-right:auto}
+button,select{background:#332743;color:#eee;border:0;border-radius:6px;padding:8px 10px;font:inherit}
+button.run{background:#ff3b5c;font-weight:700}
+main{flex:1;display:flex;min-height:0}
+#editor,#stage{flex:1;min-width:0;display:flex;flex-direction:column}
+textarea{flex:1;resize:none;background:#100d16;color:#e8e3f0;border:0;padding:10px;font:13px/1.5 monospace;white-space:pre;tab-size:2;outline:none}
+#view{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;background:#000}
+canvas{max-width:100%;max-height:100%;image-rendering:pixelated;touch-action:none}
+#pad,#pad2{display:flex;justify-content:space-between;padding:6px;user-select:none;-webkit-user-select:none}
+#pad button,#pad2 button{min-width:44px;touch-action:none}
+#console{height:90px;overflow:auto;padding:6px 10px;font:12px monospace;white-space:pre-wrap;background:#0b0910}
+.err{color:#ff7a90}
+@media(max-width:700px){main{flex-direction:column}body:not(.playing) #stage{display:none}body.playing #editor{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <b>HATE2D</b>
+  <select id="files" aria-label="Arquivo"></select>
+  <button id="new">Novo</button>
+  <button id="del">Apagar</button>
+  <button id="import">Importar</button>
+  <input id="upload" type="file" multiple hidden>
+  <button id="export">Exportar .hate</button>
+  <button id="export-love">.love</button>
+  <select id="examples" aria-label="Exemplos"><option value="">Exemplos</option></select>
+  <button id="save">Salvar</button>
+  <button id="run" class="run">▶ Rodar</button>
+  <button id="stop">■ Parar</button>
+</header>
+<main>
+  <section id="editor"><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea><div id="preview"></div></section>
+  <section id="stage">
+    <div id="view"><canvas id="screen" width="480" height="320" tabindex="0"></canvas></div>
+    <div id="pad">
+      <span><button data-key="left">◀</button> <button data-key="up">▲</button> <button data-key="down">▼</button> <button data-key="right">▶</button></span>
+      <span><button data-key="z">Z</button> <button data-key="space">ESPAÇO</button></span>
+    </div>
+    <div id="pad2">
+      <span><button data-key="a">A</button> <button data-key="w">W</button> <button data-key="s">S</button> <button data-key="d">D</button></span>
+      <span><button data-key="lshift">SHIFT</button></span>
+    </div>
+    <div id="console"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const token = new URLSearchParams(location.search).get('k') || '';
+const playOnly = new URLSearchParams(location.search).get('play') === '1';
+const code = $('code'), screen = $('screen'), ctx = screen.getContext('2d');
+let current = 'main.lua', dirty = false, session = 0, events = [];
+
+async function api(method, path, params = {}, body) {
+  const q = new URLSearchParams({...params, k: token});
+  const r = await fetch(`/api/${path}?${q}`, {method, body});
+  if (!r.ok) throw new Error(await r.text());
+  return r;
+}
+function log(msg, err) {
+  const line = document.createElement('div');
+  line.textContent = msg;
+  if (err) line.className = 'err';
+  $('console').append(line);
+  while ($('console').childElementCount > 200) $('console').firstChild.remove();
+  $('console').scrollTop = 1e9;
+}
+async function save() {
+  if (!dirty) return;
+  dirty = false;
+  try { await api('POST', 'file', {name: current}, code.value); }
+  catch (e) { dirty = true; log('Não salvou: ' + e.message, true); throw e; }
+}
+const fileUrl = (name, extra = {}) => `/api/file?${new URLSearchParams({name, k: token, ...extra})}`;
+async function open(name) {
+  const ext = name.split('.').pop().toLowerCase();
+  const image = ['png', 'jpg', 'jpeg'].includes(ext), audio = ['wav', 'ogg', 'mp3'].includes(ext);
+  const binary = image || audio || ['ttf', 'otf', 'gif', 'zip', 'hate', 'love'].includes(ext);
+  // arquivos binários nunca entram no editor, para não serem corrompidos ao salvar
+  const text = binary ? '' : await (await api('GET', 'file', {name})).text();
+  current = name; dirty = false; code.value = text;
+  code.style.display = binary ? 'none' : '';
+  const preview = $('preview');
+  preview.style.display = binary ? 'flex' : 'none';
+  preview.replaceChildren();
+  if (binary) {
+    const el = document.createElement(image ? 'img' : audio ? 'audio' : 'div');
+    if (image || audio) { el.src = fileUrl(name); el.controls = audio; }
+    preview.append(el, name);
+  }
+}
+async function refresh() {
+  const names = (await (await api('GET', 'files')).text()).split('\n').filter(Boolean);
+  $('files').replaceChildren(...names.map(n => new Option(n, n, false, n === current)));
+}
+
+// ---- som
+/*AUDIO*/
+const sound = createAudio({url: file => fileUrl(file, {game: 1, v: session}), ended: id => events.push('ae\t' + id), video: (id, el) => gpu?.video(id, el)});
+const stopSounds = () => sound.reset();
+function audio(line) {
+  const [cmd, ...args] = line.split('\t');
+  if (sound.command(cmd, args)) return;
+  const [a, b] = args;
+  if (cmd === 'relative') { relative = a === '1'; if (relative) lockMouse(); else document.exitPointerLock?.(); return; }
+  if (cmd === 'cursor') { screen.style.cursor = a; return; }
+  if (cmd === 'fullscreen') return setFull(a === '1');
+  if (cmd === 'msgbox') return setTimeout(() => alert(decodeURIComponent(a) + '\n\n' + decodeURIComponent(b)));
+  if (cmd === 'clip') return navigator.clipboard?.writeText(decodeURIComponent(a)).catch(() => {});
+  if (cmd === 'openurl') {
+    const url = decodeURIComponent(a);
+    if (!/^(https?:\/\/|mailto:)/.test(url) || !confirm('O jogo quer abrir:\n' + url)) return;
+    if (window.HateAndroid?.openUrl) window.HateAndroid.openUrl(url); else window.open(url, '_blank', 'noopener');
+    return;
+  }
+  if (cmd === 'sensor') { sensorOn = a === '1'; if (sensorOn) window.DeviceMotionEvent?.requestPermission?.().catch(() => {}); return; }
+  if (cmd === 'vibrate') return navigator.vibrate?.(Math.min(+a || .5, 5) * 1000);
+}
+
+// ---- tela cheia, foco, área de transferência e sensores
+let sensorOn = false, pendingFull = false, relative = false;
+// trava o ponteiro (só funciona depois de um clique)
+const lockMouse = () => { try { screen.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement === screen) events.push(`mr\t${e.movementX}\t${e.movementY}`);
+});
+function setFull(on) {
+  pendingFull = false;
+  if (!on) return document.fullscreenElement && document.exitFullscreen().catch(() => {});
+  // o navegador só aceita depois de um toque ou tecla
+  document.documentElement.requestFullscreen?.().catch(() => pendingFull = true);
+}
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => pendingFull && setFull(true));
+const screenInfo = () => events.push(`sc\t${window.screen.availWidth || innerWidth}\t${window.screen.availHeight || innerHeight}\t${document.fullscreenElement ? 1 : 0}`);
+document.addEventListener('fullscreenchange', () => { pendingFull = false; screenInfo(); });
+addEventListener('focus', () => events.push('fo\t1'));
+addEventListener('blur', () => events.push('fo\t0'));
+document.addEventListener('visibilitychange', () => events.push('vi\t' + (document.hidden ? 0 : 1)));
+addEventListener('paste', e => {
+  const t = e.clipboardData?.getData('text') || '';
+  if (document.body.classList.contains('playing') && t.length < 4000) events.push('cb\t' + encodeURIComponent(t));
+});
+let lastMotion = 0;
+addEventListener('devicemotion', e => {
+  if (!sensorOn || e.timeStamp - lastMotion < 30) return;
+  lastMotion = e.timeStamp;
+  const a = e.accelerationIncludingGravity, g = e.rotationRate, r = Math.PI / 180;
+  if (a?.x != null) events.push(`se\taccelerometer\t${a.x}\t${a.y}\t${a.z}`);
+  if (g?.alpha != null) events.push(`se\tgyroscope\t${g.beta * r}\t${g.gamma * r}\t${g.alpha * r}`);
+});
+
+/*GL*/
+const gpu = createGPU(message => events.push('glerr\t' + message.replaceAll('\n', '\x01')));
+
+async function show(r) {
+  const h = k => decodeURIComponent(r.headers.get(k) || '');
+  const w = +h('x-w'), ht = +h('x-h');
+  const body = await r.arrayBuffer();
+  if (screen.width !== w || screen.height !== ht) { screen.width = w; screen.height = ht; }
+  if (h('x-gl') === '1') { gpu.run(body); ctx.drawImage(gpu.canvas, 0, 0); }
+  else ctx.putImageData(new ImageData(new Uint8ClampedArray(body), w, ht), 0, 0);
+  document.title = h('x-title') + ' · HATE2D';
+  if (h('x-log')) log(h('x-log').trimEnd());
+  if (h('x-error')) { log(h('x-error'), true); if (playOnly) alert(h('x-error')); }
+  for (const line of h('x-audio').split('\n')) if (line) audio(line);
+  return h('x-running') === '1';
+}
+async function run() {
+  const mine = ++session;
+  try {
+    await save();
+    events = []; stopSounds(); sensorOn = false; relative = false; screen.style.cursor = ''; screenInfo();
+    $('console').textContent = '';
+    document.body.classList.add('playing');
+    let running = await show(await (gpu?.reset(), api('POST', 'run', gpu ? {gl: 1} : {})));
+    screen.focus();
+    while (running && mine === session) {
+      await new Promise(requestAnimationFrame);
+      if (mine !== session) break;
+      gamepads();
+      const batch = events.splice(0).join('\n');
+      running = await show(await api('POST', 'frame', {}, batch));
+    }
+  } catch (e) { log(e.message, true); }
+}
+async function stop() {
+  session++;
+  stopSounds();
+  relative = false; document.exitPointerLock?.();
+  document.body.classList.remove('playing');
+  await api('POST', 'stop');
+}
+
+$('run').onclick = run;
+$('stop').onclick = stop;
+$('save').onclick = () => save().then(() => log('Salvo: ' + current));
+code.oninput = () => dirty = true;
+code.onkeydown = e => {
+  if (e.key === 'Tab') { e.preventDefault(); code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end'); dirty = true; }
+};
+$('files').onchange = async e => { await save(); await open(e.target.value); };
+$('import').onclick = () => $('upload').click();
+$('upload').onchange = async e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  try {
+    for (const f of files) {
+      if (/\.(hate|love|zip)$/i.test(f.name)) {
+        if (!confirm(`Trocar o projeto pelo conteúdo de ${f.name}? Os arquivos atuais vão para a pasta .backup.`)) continue;
+        await stop(); await save();
+        await api('POST', 'import', {}, f);
+        await open('main.lua');
+      } else {
+        await save();
+        await api('POST', 'file', {name: f.name.replace(/[\\/:*?"<>|]/g, '_')}, f);
+      }
+      log('Importado: ' + f.name);
+    }
+    await refresh();
+  } catch (err) { log('Falha ao importar: ' + err.message, true); }
+};
+async function exportGame(fmt) {
+  await save();
+  const url = `/api/export?fmt=${fmt}&k=${token}`;
+  if (window.HateAndroid) return HateAndroid.exportGame(location.origin + url);
+  location.href = url;
+}
+$('export').onclick = () => exportGame('hate');
+$('export-love').onclick = () => exportGame('love');
+$('new').onclick = async () => {
+  let name = prompt('Nome do arquivo (ex: player.lua ou lib/util.lua)');
+  if (!name) return;
+  if (!name.includes('.')) name += '.lua';
+  try {
+    await save();
+    const exists = [...$('files').options].some(o => o.value === name);
+    if (!exists) await api('POST', 'file', {name}, '');
+    await open(name); await refresh();
+  } catch (e) { log('Nome inválido', true); }
+};
+$('del').onclick = async () => {
+  if (current === 'main.lua') return log('main.lua não pode ser apagado', true);
+  if (!confirm(`Apagar ${current}?`)) return;
+  await api('POST', 'delete', {name: current});
+  await open('main.lua'); await refresh();
+};
+$('examples').onchange = async e => {
+  const name = e.target.value;
+  e.target.value = '';
+  if (!name || !confirm(`Trocar o main.lua pelo exemplo "${name}"?`)) return;
+  await stop(); await save(); await open('main.lua');
+  code.value = await (await api('GET', 'example', {name})).text();
+  dirty = true; await save(); await refresh();
+};
+
+const names = {ArrowLeft:'left', ArrowRight:'right', ArrowUp:'up', ArrowDown:'down', ' ':'space', Enter:'return', Escape:'escape', Shift:'lshift', Control:'lctrl', Backspace:'backspace'};
+for (const [type, kind] of [['keydown', 'kd'], ['keyup', 'ku']]) {
+  addEventListener(type, e => {
+    if (type === 'keydown' && (e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); return; }
+    if (e.target === code) return;
+    if (e.target === screen || playOnly) e.preventDefault();
+    if (type === 'keydown' && e.key.length === 1) events.push('ti\t' + encodeURIComponent(e.key));
+    events.push(`${kind}\t${names[e.key] || e.key.toLowerCase()}`);
+  });
+}
+function pos(e) {
+  const r = screen.getBoundingClientRect();
+  return `${((e.clientX - r.left) * screen.width / r.width).toFixed(1)}\t${((e.clientY - r.top) * screen.height / r.height).toFixed(1)}`;
+}
+function pointer(e, t, m) {
+  if (e.pointerType === 'touch') events.push(`${t}\t${e.pointerId}\t${pos(e)}`);
+  else events.push(`${m}\t${pos(e)}\t${[1, 3, 2][e.button] || 1}`);
+}
+screen.onpointerdown = e => {
+  screen.focus();
+  if (relative && e.pointerType === 'mouse' && document.pointerLockElement !== screen) lockMouse();
+  screen.setPointerCapture(e.pointerId); pointer(e, 'td', 'md');
+};
+screen.onpointerup = screen.onpointercancel = e => pointer(e, 'tu', 'mu');
+screen.onpointermove = e => { if (document.pointerLockElement !== screen) pointer(e, 'tm', 'mm'); };
+screen.oncontextmenu = e => e.preventDefault();
+screen.addEventListener('wheel', e => { e.preventDefault(); events.push(`wh\t${-Math.sign(e.deltaX)}\t${-Math.sign(e.deltaY)}`); }, {passive: false});
+
+const padButtons = ['a','b','x','y','leftshoulder','rightshoulder','triggerleft','triggerright','back','start','leftstick','rightstick','dpup','dpdown','dpleft','dpright','guide'];
+const padAxes = ['leftx','lefty','rightx','righty'];
+const padState = [];
+function gamepads() {
+  [...(navigator.getGamepads?.() || [])].slice(0, 4).forEach((p, i) => {
+    if (!p) return;
+    const old = padState[i] ||= {b: [], a: []};
+    p.buttons.forEach((b, n) => {
+      if (!!old.b[n] !== b.pressed && padButtons[n]) events.push(`${b.pressed ? 'gd' : 'gu'}\t${i + 1}\t${padButtons[n]}`);
+      old.b[n] = b.pressed;
+    });
+    padAxes.forEach((name, n) => {
+      const v = Math.abs(p.axes[n] || 0) < .15 ? 0 : +p.axes[n].toFixed(2);
+      if ((old.a[n] || 0) !== v) events.push(`ga\t${i + 1}\t${name}\t${v}`);
+      old.a[n] = v;
+    });
+  });
+}
+for (const b of document.querySelectorAll('#pad button, #pad2 button')) {
+  b.onpointerdown = e => { b.setPointerCapture(e.pointerId); events.push('kd\t' + b.dataset.key); };
+  b.onpointerup = b.onpointercancel = () => events.push('ku\t' + b.dataset.key);
+  b.oncontextmenu = e => e.preventDefault();
+}
+
+(async () => {
+  if (playOnly) { document.body.classList.add('play', 'playing'); return run(); }
+  try {
+    await refresh(); await open('main.lua');
+    for (const n of (await (await api('GET', 'examples')).text()).split('\n')) $('examples').add(new Option(n, n));
+  } catch (e) { log('Abra pelo endereço mostrado pelo HATE2D. ' + e.message, true); document.body.classList.add('playing'); }
+})();
+// o Android chama isto ao sair do app
+window.hateSave = () => save();
+addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+</script>
+</body>
+</html>
