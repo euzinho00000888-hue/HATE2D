@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HATE2D — documentação</title>
+<style>
+:root{--bg:#15111c;--card:#221a2e;--fg:#f1edf7;--dim:#a99fbb;--red:#ff3b5c}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif;padding:32px 16px}
+main{max-width:760px;margin:auto}
+h1{font:900 40px/1.1 ui-monospace,monospace;color:var(--red)}
+h2{margin:48px 0 8px;font-size:24px;border-bottom:2px solid var(--card);padding-bottom:6px}
+h3{margin:24px 0 4px;font-size:18px}
+p,li{color:var(--dim)}
+ul{padding-left:20px}
+a{color:var(--red)}
+code{font-family:ui-monospace,monospace;background:var(--card);border-radius:4px;padding:1px 5px;color:var(--fg);font-size:.9em;overflow-wrap:anywhere}
+pre{background:#0b0910;border-radius:12px;padding:16px;overflow:auto;margin:12px 0;font-size:13.5px;line-height:1.5}
+pre code{background:none;padding:0;font-size:inherit;overflow-wrap:normal}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+nav a{background:var(--card);border-radius:8px;padding:6px 12px;text-decoration:none;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<p><a href="./">← baixar o HATE2D</a></p>
+<h1>Documentação</h1>
+<p>A tabela principal é <code>hate</code>; <code>love</code> funciona como apelido. Quase tudo tem os mesmos nomes do LÖVE 11, então a <a href="https://love2d.org/wiki">wiki do LÖVE</a> também ajuda.</p>
+<nav>
+<a href="#comecar">Começar</a><a href="#hate">Arquivos .hate</a><a href="#ciclo">Ciclo do jogo</a><a href="#desenho">Desenho</a><a href="#imagens">Imagens</a><a href="#entrada">Entrada</a><a href="#som">Som</a><a href="#fisica">Física</a><a href="#shaders">Shaders</a><a href="#threads">Threads</a><a href="#arquivos">Arquivos e dados</a><a href="#extras">Extras</a><a href="#lua">HateLua</a><a href="#limites">Limites</a>
+</nav>
+
+<h2 id="comecar">Começar</h2>
+<p>Abra o HATE2D, escreva no <code>main.lua</code> e toque em rodar. No PC, <code>hate2d minha_pasta</code> abre a IDE no navegador.</p>
+<pre><code>local x = 100
+
+function hate.update(dt)
+  if hate.keyboard.isDown("right") then x += 200 * dt end
+  if hate.keyboard.isDown("left") then x -= 200 * dt end
+end
+
+function hate.draw()
+  hate.graphics.setColor(1, 0.2, 0.35)
+  hate.graphics.circle("fill", x, 300, 30)
+  hate.graphics.setColor(1, 1, 1)
+  hate.graphics.print("Use as setas", 20, 20)
+end</code></pre>
+<p>Um <code>conf.lua</code> opcional define a janela:</p>
+<pre data-file="conf"><code>function hate.conf(t)
+  t.window.width = 480
+  t.window.height = 320
+  t.window.title = "Meu jogo"
+end</code></pre>
+
+<h2 id="hate">Arquivos .hate</h2>
+<p><code>.hate</code> é o arquivo de jogo do HATE2D: um zip com o <code>main.lua</code> na raiz. O <code>.love</code> tem o mesmo formato e também abre.</p>
+<ul>
+<li>Na IDE: <b>Importar</b> abre um <code>.hate</code>, <code>.love</code> ou <code>.zip</code>; <b>Exportar</b> gera o seu.</li>
+<li>No PC: <code>hate2d jogo.hate</code> roda o jogo.</li>
+<li>Criar pelo terminal: <code>hate2d --pack pasta jogo.hate</code>.</li>
+<li>Jogo em um executável só: <code>cat hate2d jogo.hate &gt; meujogo</code> (Windows: <code>copy /b hate2d.exe+jogo.hate meujogo.exe</code>).</li>
+</ul>
+
+<h2 id="ciclo">Ciclo do jogo</h2>
+<p><code>hate.load()</code> roda uma vez, <code>hate.update(dt)</code> e <code>hate.draw()</code> a cada quadro. Outros avisos: <code>keypressed</code>, <code>keyreleased</code>, <code>textinput</code>, <code>mousepressed</code>, <code>mousereleased</code>, <code>mousemoved</code>, <code>wheelmoved</code>, <code>touchpressed</code>, <code>touchmoved</code>, <code>touchreleased</code>, <code>gamepadpressed</code>, <code>focus</code>, <code>visible</code>, <code>quit</code>.</p>
+<pre><code>local ticks = 0
+
+function hate.load()
+  hate.timer.every(1, function() ticks += 1 end)
+end
+
+function hate.keypressed(key)
+  if key == "escape" then hate.event.quit() end
+  if key == "r" then hate.event.restart() end
+end
+
+function hate.draw()
+  hate.graphics.print("segundos: " .. ticks, 10, 10)
+  hate.graphics.print("FPS: " .. hate.timer.getFPS(), 10, 30)
+end</code></pre>
+
+<h2 id="desenho">Desenho</h2>
+<p>Cores vão de 0 a 1. Há retângulos, círculos, elipses, arcos, linhas, polígonos, pontos, texto, transformações, canvas, recorte, stencil e modos de mistura.</p>
+<pre><code>local canvas
+
+function hate.load()
+  canvas = hate.graphics.newCanvas(100, 100)
+  hate.graphics.setCanvas(canvas)
+  hate.graphics.rectangle("fill", 10, 10, 80, 80, 12)
+  hate.graphics.setCanvas()
+end
+
+function hate.draw()
+  local g = hate.graphics
+  g.push()
+  g.translate(200, 200)
+  g.rotate(hate.timer.getTime())
+  g.setColor(0.4, 0.8, 1)
+  g.draw(canvas, 0, 0, 0, 1, 1, 50, 50)
+  g.pop()
+  g.setColor(1, 1, 1)
+  g.printf("Texto centralizado que quebra a linha sozinho", 0, 320, 400, "center")
+end</code></pre>
+
+<h2 id="imagens">Imagens</h2>
+<p>PNG e JPG: coloque o arquivo no projeto e use <code>newImage("nave.png")</code>. Dá para criar imagens por código também:</p>
+<pre><code>local img, quad
+
+function hate.load()
+  local data = hate.image.newImageData(32, 32)
+  data:mapPixel(function(x, y) return x / 31, y / 31, 0.5, 1 end)
+  img = hate.graphics.newImage(data)
+  quad = hate.graphics.newQuad(0, 0, 16, 16, 32, 32)
+end
+
+function hate.draw()
+  hate.graphics.draw(img, 20, 20, 0, 4, 4)
+  hate.graphics.draw(img, quad, 200, 20, 0, 4, 4)
+end</code></pre>
+
+<h2 id="entrada">Entrada</h2>
+<pre><code>local dots = {}
+local tilt = 0
+
+function hate.load()
+  hate.sensor.setEnabled("accelerometer", true)
+end
+
+function hate.mousepressed(x, y, button)
+  table.insert(dots, {x = x, y = y})
+end
+
+function hate.sensorupdated(name, x, y, z)
+  tilt = x
+end
+
+function hate.draw()
+  for _, d in ipairs(dots) do hate.graphics.circle("fill", d.x, d.y, 8) end
+  hate.graphics.print("inclinação: " .. string.format("%.1f", tilt), 10, 10)
+end</code></pre>
+<p>No celular, o toque também gera eventos de mouse e a IDE mostra botões de seta na tela. Controles (gamepad) são lidos por <code>hate.joystick</code>.</p>
+
+<h2 id="som">Som</h2>
+<p><code>hate.audio.newSource("musica.ogg")</code> toca WAV, OGG ou MP3 do projeto. <code>SoundData</code> gera sons por código (lê só WAV):</p>
+<pre><code>local beep
+
+function hate.load()
+  local rate = 22050
+  local data = hate.sound.newSoundData(rate / 4, rate, 16, 1)
+  for i = 0, data:getSampleCount() - 1 do
+    data:setSample(i, math.sin(i / rate * 440 * 2 * math.pi) * 0.3)
+  end
+  beep = hate.audio.newSource(data)
+end
+
+function hate.keypressed(key)
+  if key == "space" then beep:play() end
+  if key == "b" then hate.audio.beep(880, 0.1) end
+end</code></pre>
+
+<h2 id="fisica">Física</h2>
+<p>Usa o Box2D 3. Há corpos, formas, fixtures, contatos, <code>rayCast</code> e juntas de distância, corda, revolução, solda, prismática, roda, motor, atrito e mouse.</p>
+<pre><code>local world, ball, floor
+
+function hate.load()
+  world = hate.physics.newWorld(0, 600)
+  floor = hate.physics.newRectangleBody(world, "static", 400, 560, 700, 30)
+  ball = hate.physics.newCircleBody(world, "dynamic", 400, 100, 25)
+  ball:getFixtures()[1]:setRestitution(0.8)
+end
+
+function hate.update(dt)
+  world:update(dt)
+end
+
+function hate.draw()
+  hate.graphics.rectangle("fill", 50, 545, 700, 30)
+  hate.graphics.circle("fill", ball:getX(), ball:getY(), 25)
+end</code></pre>
+
+<h2 id="shaders">Shaders</h2>
+<p>Shaders de vértice e de pixel no formato do LÖVE (<code>love.graphics.newShader(pixel, vertex)</code>), com <code>mat3</code>/<code>mat4</code>, <code>attribute</code>, <code>varying</code>, arrays e <code>discard</code>. Na IDE e no APK rodam na GPU. Sem WebGL, rodam na CPU, que é lenta: prefira áreas pequenas.</p>
+<pre><code>local fonte = love.graphics.newImageFont("fonte.png", " abc", 1)   -- fonte de imagem
+local video = love.graphics.newVideo("cena.webm"); video:play()      -- vídeo
+love.audio.setEffect("sala", {type = "reverb", decaytime = 2})       -- efeito de áudio
+source:setEffect("sala"); source:setFilter{type = "lowpass", highgain = 0.3}
+source:setPosition(3, 0, 0); love.audio.setPosition(0, 0, 0)         -- som 3D (fonte mono)</code></pre>
+<pre><code>local shader
+
+function hate.load()
+  shader = hate.graphics.newShader[[
+    extern number time;
+    vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
+      float wave = 0.5 + 0.5 * sin(sc.x * 0.05 + time * 3.0);
+      return Texel(tex, tc) * color * vec4(wave, 0.4, 1.0 - wave, 1.0);
+    }
+  ]]
+end
+
+function hate.update(dt)
+  shader:send("time", hate.timer.getTime())
+end
+
+function hate.draw()
+  hate.graphics.setShader(shader)
+  hate.graphics.rectangle("fill", 50, 50, 200, 120)
+  hate.graphics.setShader()
+end</code></pre>
+<p>Suportado: <code>float int bool vec2 vec3 vec4 mat2 Image</code>, arrays, swizzles, <code>if</code>, <code>for</code>, <code>while</code>, funções suas (declaradas antes do uso), <code>#define</code> simples, <code>discard</code> e as funções matemáticas comuns. Não há vértice, <code>struct</code>, <code>mat3</code> nem <code>mat4</code>.</p>
+
+<h2 id="threads">Threads</h2>
+<p>Cada thread tem seu próprio Lua e conversa por canais, que levam números, textos, booleanos, tabelas e outros canais.</p>
+<pre><code>local thread, result
+local answers = hate.thread.getChannel("answers")
+
+function hate.load()
+  thread = hate.thread.newThread[[
+    local n = ...
+    local total = 0
+    for i = 1, n do total = total + i end
+    hate.thread.getChannel("answers"):push(total)
+  ]]
+  thread:start(1000000)
+end
+
+function hate.update()
+  result = result or answers:pop()
+end
+
+function hate.draw()
+  hate.graphics.print("soma: " .. tostring(result or "calculando..."), 10, 10)
+end
+
+function hate.threaderror(t, message)
+  print(message)
+end</code></pre>
+
+<h2 id="arquivos">Arquivos e dados</h2>
+<p><code>hate.filesystem</code> grava numa pasta de save separada. <code>hate.data</code> tem base64, hex, compressão (zlib, gzip, deflate) e hashes (MD5 e SHA).</p>
+<pre><code>function hate.load()
+  hate.filesystem.write("placar.txt", "150")
+  print(hate.filesystem.read("placar.txt"))
+
+  hate.filesystem.saveTable("save.lua", {fase = 3, moedas = 42})
+  print(hate.filesystem.loadTable("save.lua").moedas)
+
+  local packed = hate.data.compress("string", "zlib", string.rep("hate ", 100))
+  print(#packed, #hate.data.decompress("string", "zlib", packed))
+  print(hate.data.encode("string", "hex", hate.data.hash("sha256", "abc")))
+end</code></pre>
+
+<h2 id="extras">Extras do HATE2D</h2>
+<pre><code>local box = {x = 0, y = 100}
+
+function hate.load()
+  hate.timer.tween(2, box, {x = 300})
+  hate.timer.after(1, function() print("um segundo") end)
+end
+
+function hate.draw()
+  hate.graphics.rectangle("fill", box.x, box.y, 40, 40)
+  local mx, my = hate.mouse.getPosition()
+  if hate.collision.point(mx, my, box.x, box.y, 40, 40) then
+    hate.graphics.print("em cima!", 10, 10)
+  end
+end</code></pre>
+
+<h2 id="lua">HateLua</h2>
+<p>É o Lua 5.4 com alguns ajustes:</p>
+<pre><code>function hate.load()
+  local total = 0
+  for i = 1, 10 do
+    if i % 2 == 0 then continue end
+    total += i
+  end
+  local name = "HATE"
+  name ..= "2D"
+  if total != 0 then print(name, total) end
+end</code></pre>
+<p><code>continue</code> precisa ser o último comando do bloco. <code>unpack</code>, <code>bit</code> e <code>math.pow</code> existem, como no LuaJIT do LÖVE.</p>
+
+<h2 id="limites">Limites</h2>
+<ul>
+<li>Não é o LÖVE inteiro: cerca de metade das funções de módulo existe, e um jogo <code>.love</code> pronto pode não rodar.</li>
+<li>Sem shaders de computação nem texturas 3D, cubo ou array.</li>
+<li>Na IDE e no APK o desenho usa a GPU (WebGL2); nesse modo, ler pixels de um canvas devolve vazio. Sem WebGL, o desenho cai para a CPU, bem mais lenta.</li>
+<li>Vídeo: MP4 e WebM (Ogg Theora não toca).</li>
+<li>No principal, esperas de thread (<code>demand</code>, <code>wait</code>) duram no máximo 5 segundos.</li>
+<li>A lista função por função está em <a id="compat">COMPATIBILIDADE.md</a>.</li>
+</ul>
+</main>
+<script>
+const REPO = 'euzinho00000888-hue/HATE2D';
+document.getElementById('compat').href = `https://github.com/${REPO}/blob/main/COMPATIBILIDADE.md`;
+</script>
+</body>
+</html>

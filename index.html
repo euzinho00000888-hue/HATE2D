@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HATE2D — baixar</title>
+<meta name="description" content="Framework 2D em Rust inspirado no LÖVE, com IDE para Android e PC.">
+<style>
+:root{--bg:#15111c;--card:#221a2e;--fg:#f1edf7;--dim:#a99fbb;--red:#ff3b5c}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif;padding:48px 16px}
+main{max-width:720px;margin:auto}
+h1{font:900 clamp(56px,16vw,112px)/1 ui-monospace,monospace;color:var(--red);letter-spacing:-4px}
+p{color:var(--dim)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:32px 0 12px}
+.grid a{display:block;background:var(--card);border:2px solid transparent;border-radius:12px;padding:20px;color:var(--fg);text-decoration:none}
+.grid a:hover,.grid a.mine{border-color:var(--red)}
+.grid strong{display:block;font-size:20px}
+.grid span{color:var(--dim);font-size:14px}
+pre{background:#0b0910;border-radius:12px;padding:16px;overflow:auto;margin:12px 0 32px;font-size:14px}
+h2{margin-top:40px;font-size:20px}
+a{color:var(--red)}
+</style>
+</head>
+<body>
+<main>
+  <h1>HATE2D</h1>
+  <p>Framework 2D em Rust inspirado no LÖVE. Escreva em HateLua, importe imagens, sons e jogos .hate ou .love, e rode no celular ou no PC.</p>
+  <p><a href="docs.html">Ler a documentação →</a></p>
+  <div class="grid">
+    <a id="android" data-file="HATE2D-android.apk"><strong>Android</strong><span>APK (Android 7 ou mais novo)</span></a>
+    <a id="windows" data-file="HATE2D-windows.zip"><strong>Windows</strong><span>extraia e abra hate2d.exe</span></a>
+    <a id="linux" data-file="HATE2D-linux.tar.gz"><strong>Linux</strong><span>extraia e rode ./hate2d</span></a>
+  </div>
+  <p id="status">Procurando a versão mais recente…</p>
+
+  <h2>Seu primeiro jogo</h2>
+<pre>function hate.draw()
+  hate.graphics.setColor(1, 0.2, 0.35)
+  hate.graphics.circle("fill", 240, 160, 40)
+  hate.graphics.print("Olá, HATE2D!", 160, 220)
+end</pre>
+  <p><a id="repo">Código-fonte no GitHub</a></p>
+</main>
+<script>
+// Troque aqui se o seu repositório tiver outro nome
+const REPO = 'euzinho00000888-hue/HATE2D';
+const base = 'https://github.com/' + REPO;
+const links = [...document.querySelectorAll('.grid a')];
+document.getElementById('repo').href = base;
+for (const a of links) a.href = base + '/releases/latest/download/' + a.dataset.file;
+const ua = navigator.userAgent;
+const mine = /Android/.test(ua) ? 'android' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) ? 'linux' : null;
+if (mine) document.getElementById(mine).classList.add('mine');
+
+const status = document.getElementById('status');
+fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
+  .then(r => { if (!r.ok) throw r.status; return r.json(); })
+  .then(rel => {
+    status.textContent = `Versão ${rel.tag_name} · ${new Date(rel.published_at).toLocaleDateString('pt-BR')}`;
+    for (const a of links) {
+      const asset = rel.assets.find(x => x.name === a.dataset.file);
+      if (asset) a.querySelector('span').textContent += ` · ${(asset.size / 1048576).toFixed(1)} MB`;
+    }
+  })
+  .catch(code => {
+    status.textContent = code === 404
+      ? 'Ainda não há versão publicada (ou o repositório é privado).'
+      : 'Não deu para consultar a versão agora. Os botões continuam apontando para a mais recente.';
+  });
+</script>
+</body>
+</html>
